@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Originally written for https://github.com/google/syzkaller.
+// Originally written for https://github.com/google/syzkaller,
+// then modified for https://github.com/xairy/raw-gadget.
 //
 // Copyright 2019 syzkaller project authors. All rights reserved.
 // Use of this source code is governed by Apache 2 LICENSE.
@@ -451,7 +452,7 @@ void log_event(struct usb_raw_event *event) {
 #define BCD_USB		0x0200
 
 #define USB_VENDOR	0x046d
-#define USB_PRODUCT	0xc312 
+#define USB_PRODUCT	0x1234
 
 #define STRING_ID_MANUFACTURER	0
 #define STRING_ID_PRODUCT	1
@@ -460,7 +461,7 @@ void log_event(struct usb_raw_event *event) {
 #define STRING_ID_INTERFACE	4
 
 #define EP_MAX_PACKET_CONTROL	64
-#define EP_MAX_PACKET_INT	8
+#define EP_MAX_PACKET_INT	3
 
 // Assigned dynamically.
 #define EP_NUM_INT_IN	0x0
@@ -512,8 +513,8 @@ struct usb_interface_descriptor usb_interface = {
 	.bAlternateSetting =	0,
 	.bNumEndpoints =	1,
 	.bInterfaceClass =	USB_CLASS_HID,
-	.bInterfaceSubClass =	1,
-	.bInterfaceProtocol =	1,
+	.bInterfaceSubClass =	1,  /* supports boot protocol */
+	.bInterfaceProtocol =	2,  /* for mouse */
 	.iInterface =		STRING_ID_INTERFACE,
 };
 
@@ -523,42 +524,42 @@ struct usb_endpoint_descriptor usb_endpoint = {
 	.bEndpointAddress =	USB_DIR_IN | EP_NUM_INT_IN,
 	.bmAttributes =		USB_ENDPOINT_XFER_INT,
 	.wMaxPacketSize =	EP_MAX_PACKET_INT,
-	.bInterval =		5,
+	.bInterval =		10,  /* host should poll every 10 ms */
 };
 
+/*
+ * Mouse example from USB HID 1.11 Spec, Section E.10.
+ *
+ * This is equivalent to the mouse boot protocol interface from the
+ * USB HID 1.11 Spec, Appendix B.2.
+ */
 char usb_hid_report[] = {
-	0x05, 0x01,                    // Usage Page (Generic Desktop)        0
-	0x09, 0x06,                    // Usage (Keyboard)                    2
-	0xa1, 0x01,                    // Collection (Application)            4
-	0x05, 0x07,                    //  Usage Page (Keyboard)              6
-	0x19, 0xe0,                    //  Usage Minimum (224)                8
-	0x29, 0xe7,                    //  Usage Maximum (231)                10
-	0x15, 0x00,                    //  Logical Minimum (0)                12
-	0x25, 0x01,                    //  Logical Maximum (1)                14
-	0x75, 0x01,                    //  Report Size (1)                    16
-	0x95, 0x08,                    //  Report Count (8)                   18
-	0x81, 0x02,                    //  Input (Data,Var,Abs)               20
-	0x95, 0x01,                    //  Report Count (1)                   22
-	0x75, 0x08,                    //  Report Size (8)                    24
-	0x81, 0x01,                    //  Input (Cnst,Arr,Abs)               26
-	0x95, 0x03,                    //  Report Count (3)                   28
-	0x75, 0x01,                    //  Report Size (1)                    30
-	0x05, 0x08,                    //  Usage Page (LEDs)                  32
-	0x19, 0x01,                    //  Usage Minimum (1)                  34
-	0x29, 0x03,                    //  Usage Maximum (3)                  36
-	0x91, 0x02,                    //  Output (Data,Var,Abs)              38
-	0x95, 0x05,                    //  Report Count (5)                   40
-	0x75, 0x01,                    //  Report Size (1)                    42
-	0x91, 0x01,                    //  Output (Cnst,Arr,Abs)              44
-	0x95, 0x06,                    //  Report Count (6)                   46
-	0x75, 0x08,                    //  Report Size (8)                    48
-	0x15, 0x00,                    //  Logical Minimum (0)                50
-	0x26, 0xff, 0x00,              //  Logical Maximum (255)              52
-	0x05, 0x07,                    //  Usage Page (Keyboard)              55
-	0x19, 0x00,                    //  Usage Minimum (0)                  57
-	0x2a, 0xff, 0x00,              //  Usage Maximum (255)                59
-	0x81, 0x00,                    //  Input (Data,Arr,Abs)               62
-	0xc0,                          // End Collection                      64
+    0x05, 0x01, // Usage Page (Generic Desktop)
+    0x09, 0x02, // Usage (Mouse)
+    0xa1, 0x01, // Collection (Application)
+    0x09, 0x01, //   Usage Page (Pointer)
+    0xa1, 0x00, //   Collection (Physical)
+    0x05, 0x09, //     Usage Page (Buttons)
+    0x19, 0x01, //     Usage Minimum 01
+    0x29, 0x03, //     Usage Maximum 03
+    0x15, 0x00, //     Local Minimum 0
+    0x25, 0x01, //     Local Maximum 1
+    0x95, 0x03, //     Report Count 3
+    0x75, 0x01, //     Report Size 1
+    0x81, 0x02, //     Input (Data, Var, Abs)  -- 3 button bits
+    0x95, 0x01, //     Report Count 1
+    0x75, 0x05, //     Report Size 5
+    0x81, 0x01, //     Input (Constant)        -- 5 bit padding
+    0x05, 0x01, //     Usage Page (Generic Desktop)
+    0x09, 0x30, //     Usage X
+    0x09, 0x31, //     Usage Y
+    0x15, 0x81, //     Logical Minimum -127
+    0x25, 0x7f, //     Logical Maximum 127
+    0x75, 0x08, //     Report Size 8
+    0x95, 0x02, //     Report Count 2
+    0x81, 0x06, //     Input (Data, Var, Rel)  -- 2 position bytes X and Y
+    0xc0,       //   End Collection
+    0xc0,       // End Collection
 };
 
 struct hid_descriptor usb_hid = {
@@ -699,50 +700,41 @@ int ep_int_in = -1;
 pthread_t ep_int_in_thread;
 bool ep_int_in_thread_spawned = false;
 
-// Modifier bit to press Left Shift.
-#define MOD_LSHIFT 0x02
-
-// 'a' = 0x04, 'b' = 0x05, ..., 'z' = 0x1d
-#define LETTER_TO_HID_KEY(letter) (0x04 + letter - 'a')
-
 void *ep_int_in_loop(void *arg) {
 	int fd = (int)(long)arg;
 
-	// Keyboard sends 8-byte HID reports.
-	struct usb_raw_int_io io;
-	io.inner.ep = ep_int_in;
-	io.inner.flags = 0;
-	io.inner.length = 8;
-	memset(&io.inner.data[0], 0, 8);
+        struct {
+          struct usb_raw_ep_io ep_io;
+          uint8_t buttons;
+          int8_t  rel_x;
+          int8_t  rel_y;
+        } __attribute__((packed)) report = {};
 
-	while (true) {
-		// Press the Left Shift + 'x' keys.
-		io.inner.data[0] = MOD_LSHIFT;
-		io.inner.data[2] = LETTER_TO_HID_KEY('x');
-		int rv = usb_raw_ep_write_may_fail(fd,
-						(struct usb_raw_ep_io *)&io);
-		if (rv < 0 && errno == ESHUTDOWN) {
-			printf("ep_int_in: device was likely reset, exiting\n");
-			break;
-		} else if (rv < 0) {
-			perror("usb_raw_ep_write_may_fail()");
-			exit(EXIT_FAILURE);
-		}
-		printf("ep_int_in: key down: %d\n", rv);
+        report.ep_io.ep = ep_int_in;
+        report.ep_io.flags = 0;
+        report.ep_io.length = sizeof(report) - sizeof(report.ep_io);
 
-		// Release the pressed keys.
-		memset(&io.inner.data[0], 0, 8);
-		rv = usb_raw_ep_write_may_fail(fd, (struct usb_raw_ep_io *)&io);
-		if (rv < 0 && errno == ESHUTDOWN) {
-			printf("ep_int_in: device was likely reset, exiting\n");
-			break;
-		} else if (rv < 0) {
-			perror("usb_raw_ep_write_may_fail()");
-			exit(EXIT_FAILURE);
-		}
-		printf("ep_int_in: key up: %d\n", rv);
+        int8_t moves[] = { -10, -8, -6, -4, -2, 0, 2, 4, 6, 8,
+                           10, 8, 6, 4, 2, 0, -2, -4, -6, -8 };
+        while (true) {
+          for (int i = 0; i < sizeof(moves); i++) {
+            report.buttons = 0;
+            report.rel_x = moves[i] * 10;
+            report.rel_y = moves[(i + sizeof(moves)/4) % sizeof(moves)] * 5;
 
-		sleep(1);
+            printf("ep_int_in: sending mouse report\n");
+            int rv = usb_raw_ep_write_may_fail(fd, (struct usb_raw_ep_io *)&report);
+            if (rv < 0 && errno == ESHUTDOWN) {
+              printf("ep_int_in: device was likely reset, exiting\n");
+              break;
+            } else if (rv < 0) {
+              perror("usb_raw_ep_write_may_fail()");
+              exit(EXIT_FAILURE);
+            }
+            printf("ep_int_in: mouse report: %d\n", rv);
+            
+            usleep(50 * 1000);
+          }          
 	}
 
 	return NULL;
@@ -782,7 +774,7 @@ bool ep0_request(int fd, struct usb_raw_control_event *event,
 					io->data[2] = 0x09;
 					io->data[3] = 0x04;
 				} else {
-					io->data[2] = 'x';
+					io->data[2] = 'M';
 					io->data[3] = 0x00;
 				}
 				io->inner.length = 4;
